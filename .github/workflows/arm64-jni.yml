@@ -66,7 +66,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: |
             cp "$ANDROID_HOME/system-images/android-33/google_apis/x86_64/source.properties" "$RUNNER_TEMP/android-qa-evidence/image-source.properties"
-            "$ANDROID_HOME/emulator/emulator" -version > "$RUNNER_TEMP/android-qa-evidence/emulator-version.txt"
+            cp "$ANDROID_HOME/emulator/source.properties" "$RUNNER_TEMP/android-qa-evidence/emulator-source.properties"
+            "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed > "$RUNNER_TEMP/android-qa-evidence/boot-completed.txt"
             bash scripts/arm64-jni-probe.sh
       - name: Enforce execution evidence
         shell: bash
