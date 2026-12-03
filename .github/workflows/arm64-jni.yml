@@ -1,0 +1,66 @@
+name: Android QA Lab — ARM64 JNI translation
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/arm64-jni.yml
+      - scripts/arm64-jni-probe.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm-translation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Record hosted runner and verify KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android-qa-evidence"
+          printf 'scope=FIRST_PARTY_ARM64_JNI_ONLY\nstatus=NOT_RUN\n' > "$RUNNER_TEMP/android-qa-evidence/result.txt"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sudo chmod 600 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          { uname -a; ls -l /dev/kvm; df -h /; } > "$RUNNER_TEMP/android-qa-evidence/host.txt"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check probe syntax and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/arm64-jni-probe.sh
+          sdkmanager 'build-tools;35.0.0'
+      - name: Boot official Google APIs image and prove ARM JNI execution
+        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          ndk: 27.2.12479018
+          avd-name: androidqa-arm-translation
+          cores: 2
+          ram-size: 3072M
+          disk-size: 4096M
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          script: |
+            cp "$ANDROID_HOME/system-images/android-33/google_apis/x86_64/source.properties" "$RUNNER_TEMP/android-qa-evidence/image-source.properties"
+            "$ANDROID_HOME/emulator/emulator" -version > "$RUNNER_TEMP/android-qa-evidence/emulator-version.txt"
+            bash scripts/arm64-jni-probe.sh
+      - name: Enforce execution evidence
+        shell: bash
+        run: grep -qx 'status=PASS' "$RUNNER_TEMP/android-qa-evidence/result.txt"
+      - name: Upload synthetic native execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: androidqa-avd-arm64-probe
+          path: ${{ runner.temp }}/android-qa-evidence
+          retention-days: 7
+          if-no-files-found: warn
