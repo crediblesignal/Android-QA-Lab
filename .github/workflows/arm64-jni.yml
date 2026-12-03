@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/arm64-jni.yml
-      - scripts/arm64-jni-probe.sh
+      - scripts/arm64-jni-probe-api35.sh
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash -n scripts/arm64-jni-probe.sh
+          bash -n scripts/arm64-jni-probe-api35.sh
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk"
           manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
@@ -53,7 +53,7 @@ jobs:
       - name: Boot official Google APIs image and prove ARM JNI execution
         uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
         with:
-          api-level: 33
+          api-level: 35
           target: google_apis
           arch: x86_64
           ndk: 27.2.12479018
@@ -65,10 +65,10 @@ jobs:
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: |
-            cp "$ANDROID_HOME/system-images/android-33/google_apis/x86_64/source.properties" "$RUNNER_TEMP/android-qa-evidence/image-source.properties"
+            cp "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/source.properties" "$RUNNER_TEMP/android-qa-evidence/image-source.properties"
             cp "$ANDROID_HOME/emulator/source.properties" "$RUNNER_TEMP/android-qa-evidence/emulator-source.properties"
             "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed > "$RUNNER_TEMP/android-qa-evidence/boot-completed.txt"
-            bash scripts/arm64-jni-probe.sh
+            bash scripts/arm64-jni-probe-api35.sh
       - name: Enforce execution evidence
         shell: bash
         run: grep -qx 'status=PASS' "$RUNNER_TEMP/android-qa-evidence/result.txt"
