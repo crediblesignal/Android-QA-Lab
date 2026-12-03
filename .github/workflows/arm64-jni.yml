@@ -34,7 +34,22 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/arm64-jni-probe.sh
-          sdkmanager 'build-tools;35.0.0'
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager="$(find "$sdk/cmdline-tools" -maxdepth 3 -type f -name sdkmanager -executable | sort -V | tail -n 1)"
+          fi
+          test -n "$manager" && test -x "$manager"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          dirname "$manager" >> "$GITHUB_PATH"
+          "$sdk/platform-tools/adb" version
+          if [ ! -x "$sdk/build-tools/35.0.0/apksigner" ]; then
+            "$manager" --sdk_root="$sdk" 'build-tools;35.0.0'
+          fi
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+          test -x "$sdk/build-tools/35.0.0/aapt2"
+          printf 'sdkmanager=%s\n' "$manager" > "$RUNNER_TEMP/android-qa-evidence/sdk-tools.txt"
       - name: Boot official Google APIs image and prove ARM JNI execution
         uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
         with:
