@@ -1,0 +1,83 @@
+name: Android QA Lab — legacy ARM64 integrity
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/legacy-arm64-integrity.yml
+      - scripts/legacy-arm64-probe-api35.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm-translation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Record hosted runner and verify KVM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android-qa-legacy-evidence"
+          printf 'scope=SYNTHETIC_LEGACY_TARGET28_ARM64_ONLY\nstatus=NOT_RUN\n' > "$RUNNER_TEMP/android-qa-legacy-evidence/result.txt"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sudo chmod 600 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          { uname -a; ls -l /dev/kvm; df -h /; } > "$RUNNER_TEMP/android-qa-legacy-evidence/host.txt"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check probe syntax and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/legacy-arm64-probe-api35.sh
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager="$(find "$sdk/cmdline-tools" -maxdepth 3 -type f -name sdkmanager -executable | sort -V | tail -n 1)"
+          fi
+          test -n "$manager" && test -x "$manager"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          dirname "$manager" >> "$GITHUB_PATH"
+          "$sdk/platform-tools/adb" version
+          if [ ! -x "$sdk/build-tools/35.0.0/apksigner" ]; then
+            "$manager" --sdk_root="$sdk" 'build-tools;35.0.0'
+          fi
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+          test -x "$sdk/build-tools/35.0.0/aapt2"
+          printf 'sdkmanager=%s\n' "$manager" > "$RUNNER_TEMP/android-qa-legacy-evidence/sdk-tools.txt"
+      - name: Boot official Google APIs image and prove ARM JNI execution
+        uses: ReactiveCircus/android-emulator-runner@b530d96654c385303d652368551fb075bc2f0b6b
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ndk: 27.2.12479018
+          avd-name: androidqa-arm-translation
+          cores: 2
+          ram-size: 3072M
+          disk-size: 4096M
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          profile: pixel_5
+          script: |
+            cp "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/source.properties" "$RUNNER_TEMP/android-qa-legacy-evidence/image-source.properties"
+            cp "$ANDROID_HOME/emulator/source.properties" "$RUNNER_TEMP/android-qa-legacy-evidence/emulator-source.properties"
+            "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed > "$RUNNER_TEMP/android-qa-legacy-evidence/boot-completed.txt"
+            bash scripts/legacy-arm64-probe-api35.sh
+      - name: Enforce execution evidence
+        shell: bash
+        run: grep -qx 'status=PASS' "$RUNNER_TEMP/android-qa-legacy-evidence/result.txt"
+      - name: Upload synthetic native execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: androidqa-legacy-integrity
+          path: ${{ runner.temp }}/android-qa-legacy-evidence
+          retention-days: 7
+          if-no-files-found: warn
